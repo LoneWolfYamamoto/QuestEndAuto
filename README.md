@@ -57,7 +57,7 @@ Turn the mod on or off with `Enabled` in `QuestEndAuto.json` (default `true`).
 
 ## Compatibility
 
-- Mods that answer Yes/No questions automatically: if such a mod has learned the sell Yes/No, the items on a page left to you because the box is full could be sold without the question being shown. When you use such a mod, do not let it learn the sell question.
+- **DoubleConfirmSkip** (answers a Yes/No prompt for you after you answer it Yes once) and other mods that answer Yes/No questions automatically: if such a mod has learned the sell Yes/No, the items on a page left to you because the box is full could be sold without the question being shown. DoubleConfirmSkip always shows the sell prompts with its default settings, so keep them in its `AskKeys`. With other such mods, do not let them learn the sell question.
 
 ## Uninstallation
 
@@ -131,7 +131,7 @@ Source: https://github.com/LoneWolfYamamoto/QuestEndAuto
 
 ### 他の MOD との併用
 
-- はい/いいえに自動で答える MOD：売却の確認を覚えていると、ボックスが満杯で手動に任されたページの品が、確認なしで売られるおそれがあります。併用するときは、売却の確認を覚えさせないでください。
+- DoubleConfirmSkip（一度はいを選んだはい/いいえの確認に、次から自動で答える MOD）など、はい/いいえに自動で答える MOD：売却の確認を覚えていると、ボックスが満杯で手動に任されたページの品が、確認なしで売られるおそれがあります。DoubleConfirmSkip は初期設定では売却の確認をいつも出すので、`AskKeys` に残したまま使ってください。ほかの MOD を併用するときは、売却の確認を覚えさせないでください。
 
 ### クレジット
 
