@@ -1,4 +1,4 @@
-// QuestEndAuto 1.0.0 (SharpPluginLoader 2.0.0, Monster Hunter: World Iceborne 15.23, build 421810)
+// QuestEndAuto 1.1.0 (SharpPluginLoader 2.0.0, Monster Hunter: World Iceborne 15.23, build 421810)
 //
 // Goes through the screens after a quest (the reward screen, GUI class uGUIReward) without the player pressing
 // anything, using only the game's own routines.
@@ -14,7 +14,26 @@
 //              closure the game's list window builds ({+8 list, +0x10 count, +0x18 grid, +0x20 type, +0x28 gui}) and
 //              calls the game's send-all confirm with answer 0 (confirm). Afterwards the list must be empty; if it is
 //              not, automation stops for this reward screen ("STOPPED", logged). If the check fails, nothing is done
-//              and the page is left to the player (logged). Never sells.
+//              and the page is left to the player (logged). Never sells unless SellOverflow is on (below).
+//   SellOverflow (1.1.0, off by default): items that do not fit into the item box are sold at the game's price, using
+//              the game's own routines:
+//              - when the check above fails, the plugin does what the game's send-all does, in the same order, without
+//                its "some items could not be sent" message: the game's take-one routine for every entry of the list
+//                (the same arguments send-all passes), then the game's after-take routine once (these calls run in one
+//                frame, as inside the game's send-all). If that routine says everything left fits nowhere (the game's
+//                own test; it then clears +0x21AF8), the rest is sold on a later frame, after every guard below has
+//                passed again (as for the next point). If it says the list is done and the list is empty, the game's
+//                nextState is called, as send-all does; if items are still in the list, the page is left to the player.
+//              - when the game does not offer send-all (+0x21AF8 = 0: nothing left fits), the rest is sold.
+//              Selling builds the same closure the game's sell Yes/No keeps ({+8 list, +0x10 count, +0x18 gui}) and calls
+//              its confirm with answer 0 (Yes): the game adds the zenny (its own cap 99,999,999) and moves to the next
+//              state. Sold only when every entry left is a normal item (not the special kind the game keeps
+//              elsewhere), has no room in the box by the game's own count, has a price above 0, and the total is below
+//              2^31 (the game adds it as a 32-bit number). Otherwise the page is left to the player. Once per page.
+//              Zenny above 99,999,999 is cut by the game, as when the player sells. Works only with SendAllToBox on.
+//              If a Yes/No or message opens on an item page after the page was entered and before the plugin acts
+//              (the player's own sell prompt, also answered "No"), nothing is taken or sold by SellOverflow on that
+//              page and the page is left to the player (send-all of a page where everything fits works as in 1.0.0).
 //   3 / 6 / 10 (empty page, waiting): the game's decide callback (gui, 0, 0) once per entry of the state.
 //   8          (appraisal): the same decide once, only at sub-state 0 (it starts the appraisal; the game rolls it).
 //   0xC-0x2D   (zenny, research points, gauges, notices): writes 0.0f to the hold-timer limit gui+0x16C84, which is
@@ -40,7 +59,8 @@
 // that window cannot be found or read, nothing is done on the item pages 2-10; on the pages 2-10 also no pending GUI
 // request (qword sMhGUI+0xBD68), no queued Yes/No or message request (qword sMhGUI+0x8F60) and no message / Yes-No
 // window queued or open (byte sMhGUI+0x146C0), so that send-all never runs while the sell Yes/No is still queued; at
-// most one call per frame; everything runs in OnUpdate (the game thread).
+// most one action per frame (SellOverflow's taking is one action of several calls, as inside the game's send-all);
+// everything runs in OnUpdate (the game thread).
 // Joining a reward screen in the middle (plugin loaded or switched back on while the screen is open): if the first
 // state seen is 2 or later, the item pages 2 / 5 / 9 of that screen are left to the player, and the one-time action of
 // that first state (decide, appraisal, nextState) is not done; the hold timer and the later states are handled as
@@ -55,7 +75,7 @@
 // With WriteLog on, the own log (<plugin folder>\logs) has every state change, every action, the list contents, the box
 // check and the reward values from the GUI and from the save data (ud+0x94 zenny, +0x98 research points, +0x9C HR
 // points, +0xD8 MR points) before and after, so it can be checked that nothing was lost. With WriteLog off (the default)
-// no file or folder is created; a few lines (loaded, page left to the player, STOPPED, errors) go to the
+// no file or folder is created; a few lines (loaded, page left to the player, sold with SellOverflow, STOPPED, errors) go to the
 // SharpPluginLoader log.
 using System;
 using System.Collections.Generic;
@@ -81,6 +101,9 @@ namespace QuestEndAuto
         public bool Enabled { get; set; } = true;
         // Item pages (2 / 5 / 9): send everything to the item box when the strict box check passes.
         public bool SendAllToBox { get; set; } = true;
+        // Item pages (2 / 5 / 9): items that do not fit into the item box are sold at the game's price instead of leaving
+        // the page to the player (see the header). Off by default. Works only while SendAllToBox is on.
+        public bool SellOverflow { get; set; } = false;
         // Zenny / research point / gauge / notice screens (0xC-0x2D) and the result list (0x2E).
         public bool SkipMoneyScreens { get; set; } = true;
         // The multiplayer contribution page (0x33).
@@ -126,7 +149,7 @@ namespace QuestEndAuto
     {
         public string Name => "QuestEndAuto";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.0.0";
+        private const string Ver = "1.1.0";
         private const uint Build421810 = 0x66D13CB6;
 
         // ---------- exe offsets (base 0x140000000) ----------
@@ -140,6 +163,16 @@ namespace QuestEndAuto
         private const long FnRewardDtiRva = 0x1E99CF0;     // uGUIReward GetDTI (only checked)
         private const long FnListDtiRva = 0x556520;        // uGUIRewardsList GetDTI (only checked)
         private const long FnSendAllRva = 0x1E93390;       // send-all confirm (closure, unused, int* answer)
+        // SellOverflow (1.1.0)
+        private const long SellCallableVtRva = 0x347FF78;  // the sell Yes/No callable of the item pages (slot 2 = FnSellRva)
+        private const long FnSellRva = 0x1E93290;          // sell confirm (closure, unused, int* answer)
+        private const long FnTakeOneRva = 0x1EAA730;       // take one entry into the box (what send-all calls per entry)
+        private const long FnAfterTakeRva = 0x1EAA000;     // after taking (what send-all calls once); returns 0 = what is left fits nowhere
+        private const long FnSpecialRva = 0x1898020;       // the special kind of item the game keeps elsewhere (not sold)
+        private const long FnPriceRva = 0x1897800;         // sell price of an item id
+        private const long FnMoneyAddRva = 0x1349990;      // adds zenny with the cap (only checked)
+        private const long SendAllTakeCallRva = 0x1E93419, SendAllAfterCallRva = 0x1E93444; // send-all's calls of the two above
+        private const long SellSpecialCallRva = 0x1E932D6, SellPriceCallRva = 0x1E932E4, SellMoneyCallRva = 0x1E93337, SellNextCallRva = 0x1E93340;
         private const long FnDecideRva = 0x1E94060;        // grid decide callback (gui, cursor, 0)
         private const long FnNextRva = 0x1EACE10;          // nextState(gui)
         private const long FnCapacityRva = 0x1897090;      // room in the item box for (id, 1)
@@ -229,6 +262,27 @@ namespace QuestEndAuto
             new("animation getter", FnAnimGetRva, new byte[] { 0x48, 0x8B, 0x81, 0xE0, 0x02, 0x00, 0x00, 0xC3 }),
         };
 
+        // SellOverflow only: a difference here switches off that feature, not the plugin
+        private static readonly Code[] SellCode =
+        {
+            new("sell confirm", FnSellRva, Hex("41 57 48 83 EC 30 41 83 38 00 4C 8B F9 0F 85")),
+            new("take one", FnTakeOneRva, Hex("40 53 55 56 57 48 83 EC 28 48 8B 7C 24 78 4C 89")),
+            new("after take", FnAfterTakeRva, Hex("48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 48")),
+            new("special item test", FnSpecialRva, Hex("48 83 EC 28 85 C9 74 2F 83 F9 FF 74 2A 48 8B 05")),
+            new("sell price", FnPriceRva, Hex("48 83 EC 28 8B D1 48 8B 0D F3 A7 77 03 48 85 C9")),
+            new("zenny add", FnMoneyAddRva, Hex("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48")),
+        };
+        // (call site, expected target): send-all and sell call what the plugin calls / relies on
+        private static readonly (string name, long siteRva, long targetRva)[] SellCalls =
+        {
+            ("send-all calls take one", SendAllTakeCallRva, FnTakeOneRva),
+            ("send-all calls after take", SendAllAfterCallRva, FnAfterTakeRva),
+            ("sell calls the special item test", SellSpecialCallRva, FnSpecialRva),
+            ("sell calls the sell price", SellPriceCallRva, FnPriceRva),
+            ("sell calls zenny add", SellMoneyCallRva, FnMoneyAddRva),
+            ("sell calls nextState", SellNextCallRva, FnNextRva),
+        };
+
         private static readonly (string name, long slotRva, long expectRva)[] Slots =
         {
             ("uGUIReward vtable slot 81 (update)", RewardVtRva + 0x288, FnUpdateRva),
@@ -279,6 +333,12 @@ namespace QuestEndAuto
         private delegate* unmanaged<nint, void> _fnNext;
         private delegate* unmanaged<int, int, ulong> _fnCapacity;
         private delegate* unmanaged<int, int> _fnCategory;
+        private bool _sellOk;              // the code SellOverflow relies on is as checked
+        private delegate* unmanaged<nint, nint, nint, void> _fnSell;
+        private delegate* unmanaged<nint, uint, ulong, nint, uint, nint, uint, void> _fnTakeOne;
+        private delegate* unmanaged<nint, nint, uint, nint, uint, byte, ulong> _fnAfterTake;
+        private delegate* unmanaged<int, ulong> _fnSpecial;
+        private delegate* unmanaged<int, int> _fnPrice;
 
         // ---------- safe memory access (own process) ----------
         [DllImport("kernel32.dll", SetLastError = false)]
@@ -437,6 +497,36 @@ namespace QuestEndAuto
                     }
                 }
                 _gaugeOk = gauge;
+                bool sell = ok;
+                if (ok)
+                {
+                    foreach (var c in SellCode)
+                    {
+                        bool same = c.Matches(_exe, out var found);
+                        checks.Append($"; {c.Name} exe+0x{c.Rva:X} {(same ? "ok" : "DIFFERENT: " + found)}");
+                        sell &= same;
+                    }
+                    foreach (var (name, site, target) in SellCalls)
+                    {
+                        bool read = R(_exe + site, out byte op) & R(_exe + site + 1, out int rel);
+                        bool same = read && op == 0xE8 && site + 5 + rel == target;
+                        checks.Append($"; {name} {(same ? "ok" : read ? $"DIFFERENT: {op:X2} -> exe+0x{site + 5 + rel:X}" : "cannot be read")}");
+                        sell &= same;
+                    }
+                    long slot = P(_exe + SellCallableVtRva + 0x10);
+                    bool slotSame = slot == _exe + FnSellRva;
+                    checks.Append($"; sell callable slot 2 (confirm) {(slotSame ? "ok" : $"DIFFERENT: 0x{slot:X}")}");
+                    sell &= slotSame;
+                }
+                _sellOk = sell;
+                if (sell)
+                {
+                    _fnSell = (delegate* unmanaged<nint, nint, nint, void>)(_exe + FnSellRva);
+                    _fnTakeOne = (delegate* unmanaged<nint, uint, ulong, nint, uint, nint, uint, void>)(_exe + FnTakeOneRva);
+                    _fnAfterTake = (delegate* unmanaged<nint, nint, uint, nint, uint, byte, ulong>)(_exe + FnAfterTakeRva);
+                    _fnSpecial = (delegate* unmanaged<int, ulong>)(_exe + FnSpecialRva);
+                    _fnPrice = (delegate* unmanaged<int, int>)(_exe + FnPriceRva);
+                }
                 if (ok)
                 {
                     _fnSendAll = (delegate* unmanaged<nint, nint, nint, void>)(_exe + FnSendAllRva);
@@ -449,12 +539,13 @@ namespace QuestEndAuto
 
                 string state = _stamp != Build421810 ? "OFF (exe is not build 421810)" : ok ? "ready" : "OFF (start bytes or vtable differ)";
                 string gaugeState = !ok ? "off" : !_config.FastForwardGauges ? "off (setting)" : _gaugeOk ? "on" : "OFF (gauge code differs)";
+                string sellState = !ok ? "off" : !_config.SellOverflow ? "off (setting)" : _sellOk ? "on" : "OFF (sell code differs)";
                 var msg = $"loaded {Ver}: {state}; gauge fast-forward {gaugeState}; exe=0x{_exe:X}-0x{_exeEnd:X} timestamp=0x{_stamp:X8}{checks}; " +
                           $"settings: Enabled={_config.Enabled} SendAllToBox={_config.SendAllToBox} SkipMoneyScreens={_config.SkipMoneyScreens} " +
                           $"SkipContribution={_config.SkipContribution} FastForwardGauges={_config.FastForwardGauges} StableFrames={_config.StableFrames} " +
-                          $"StableMs={_config.StableMs} WriteLog={_config.WriteLog}; " +
+                          $"StableMs={_config.StableMs} WriteLog={_config.WriteLog} SellOverflow={_config.SellOverflow}; sell overflow {sellState}; " +
                           $"log file={_logPath}; hands-off record at load: {GetHandsOff() ?? "(none)"}";
-                try { Log.Info($"[QuestEndAuto] loaded {Ver}: {state}; gauge fast-forward {gaugeState}"); } catch { }
+                try { Log.Info($"[QuestEndAuto] loaded {Ver}: {state}; gauge fast-forward {gaugeState}; sell overflow {sellState}"); } catch { }
                 Write(msg);
             }
             catch (Exception e)
@@ -685,7 +776,7 @@ namespace QuestEndAuto
             _udStart = ReadUd();
             _udLast = _udStart;
             Write($"REWARD SCREEN found: gui=0x{gui:X} quest={qid} sQuest phase={qphase} end kind={kind} thread={GetCurrentThreadId()}; " +
-                  $"save data at start: {UdText(_udStart)}; settings: SendAllToBox={_config.SendAllToBox} SkipMoneyScreens={_config.SkipMoneyScreens} " +
+                  $"save data at start: {UdText(_udStart)}; settings: SendAllToBox={_config.SendAllToBox} SellOverflow={_config.SellOverflow}{(_sellOk ? "" : " (sell code differs: off)")} SkipMoneyScreens={_config.SkipMoneyScreens} " +
                   $"SkipContribution={_config.SkipContribution} FastForwardGauges={_config.FastForwardGauges}{(_gaugeOk ? "" : " (gauge code differs: off)")} " +
                   $"StableFrames={_config.StableFrames} StableMs={_config.StableMs}");
             RestoreHandsOff();
@@ -797,6 +888,8 @@ namespace QuestEndAuto
             _lastJobSub = int.MinValue;
             _actedThisState = false;
             _nextCheckFrame = 0;
+            _pageAsked = false;
+            _msgPrev = YesNoQueued(); // already open when the page was entered: not counted as the player's
             _lastCheckMsg = null;
             _lastBlockMsg = null;
             _lastNoteMsg = null;
@@ -811,7 +904,7 @@ namespace QuestEndAuto
         }
 
         // ---------- actions ----------
-        private enum Want { None, SendAll, Decide, Appraisal, Next }
+        private enum Want { None, SendAll, SellRest, Decide, Appraisal, Next }
 
         private Want Wanted(Snap s)
         {
@@ -829,6 +922,8 @@ namespace QuestEndAuto
                     TellLeft(Note($"state 0x{st:X2}: this page was left to the player before the plugin was reloaded (hands-off record)"));
                     return Want.None;
                 }
+                if (s.Offered == 0 && SellOn)
+                    return _frame >= _nextCheckFrame ? Want.SellRest : Want.None;
                 if (s.Offered == 0)
                 {
                     TellLeft(Note($"state 0x{st:X2}: the game does not offer send-all (+0x21AF8 = 0: nothing left fits the box), page left to the player"));
@@ -847,14 +942,28 @@ namespace QuestEndAuto
         private void Act(long gui, Snap s, int listBusy, string listInfo)
         {
             if (s.State >= 0xC && s.State <= 0x2D) { ActScreens(gui, s); return; }
+            if (SellOn && (s.State == 2 || s.State == 5 || s.State == 9))
+            {
+                // a Yes/No or message that appears after the page was entered (the player's own sell prompt, also
+                // answered "No"): nothing is sold on this page
+                bool q = YesNoQueued();
+                if (q && !_msgPrev && !_pageAsked) { _pageAsked = true; Write($"NOTE state 0x{s.State:X2}: a Yes/No or message opened on this page; SellOverflow sells nothing here"); }
+                _msgPrev = q;
+            }
             var want = Wanted(s);
+            if (want == Want.SellRest && _pageAsked)
+            {
+                // the player opened the sell prompt (or another Yes/No) on this page: the page is theirs, also after "No"
+                LeavePage(s, $"state 0x{s.State:X2} {ListName(s.State)}: a Yes/No or message was opened on this page (the player's own sell prompt?), nothing is sold; page left to the player");
+                return;
+            }
             if (want == Want.None || _stable < _config.StableFrames || _nowMs - _stateSinceMs < _config.StableMs) return;
 
             string block = null, detail = null;
             if (s.Hidden != 0) block = "the screen is hidden (+0x28FC)";
             else if (s.Phase != 2) block = $"the screen is not open (phase {s.Phase})";
             else if (!HasFocus(s)) block = $"the screen does not have the input focus (22C1={s.In1} 22C2={s.In2} 229C=0x{s.F229C:X})";
-            else if ((want == Want.SendAll || want == Want.Appraisal) && !AnimSettled())
+            else if ((want == Want.SendAll || want == Want.SellRest || want == Want.Appraisal) && !AnimSettled())
             {
                 block = _animOk > 0 ? "the page animation has just finished (the game's animation-finished test), waiting StableFrames / StableMs"
                       : _animInfo == null ? "the page animation cannot be read; the game's animation-finished test is not known to be true"
@@ -882,6 +991,7 @@ namespace QuestEndAuto
             switch (want)
             {
                 case Want.SendAll: SendAll(gui, s); break;
+                case Want.SellRest: SellRest(gui, s); break;
                 case Want.Decide: Decide(gui, s, false); break;
                 case Want.Appraisal: Decide(gui, s, true); break;
                 case Want.Next: Next(gui, s); break;
@@ -1011,6 +1121,13 @@ namespace QuestEndAuto
                 return "a message or Yes/No window is queued or open (sMhGUI+0x146C0)";
             }
             return null;
+        }
+
+        // a Yes/No or message request queued, or a message window queued or open
+        private bool YesNoQueued()
+        {
+            long g = P(_exe + SMhGuiRva);
+            return Plausible(g) && ((R(g + GuiMsgReqCount, out long qm) && qm != 0) || (R(g + GuiMsgBusy, out byte msg) && msg != 0));
         }
 
         private static string MsgWindowText(long g)
@@ -1281,6 +1398,16 @@ namespace QuestEndAuto
 
             if (!BoxCheck(entries, out var report, out var cats))
             {
+                if (SellOn && _pageAsked)
+                {
+                    LeavePage(s, $"state 0x{s.State:X2} {name}: BOX CHECK FAILED ({report}) and a Yes/No or message was opened on this page; nothing is taken or sold, page left to the player");
+                    return;
+                }
+                if (SellOn)
+                {
+                    TakeFittingThenSell(gui, s, list, count, grid, cells, type, name, entries, report);
+                    return;
+                }
                 LeavePage(s, $"state 0x{s.State:X2} {name}: BOX CHECK FAILED, page left to the player: {report}");
                 return;
             }
@@ -1333,6 +1460,161 @@ namespace QuestEndAuto
                 SaveHandsOff("stopped");
                 try { Log.Warn($"[QuestEndAuto] STOPPED: the list {name} is not empty after send-all; nothing more is done on this reward screen"); } catch { }
             }
+        }
+
+        // ---------- SellOverflow (1.1.0) ----------
+        private bool SellOn => _sellOk && _config.SellOverflow;
+        private bool _pageAsked, _msgPrev;  // a Yes/No or message appeared on this item page after it was entered
+
+        // The entries left may be sold: each a normal item, no room in the box by the game's own count (the same test the
+        // game's after-take routine uses), a price above 0, the total below 2^31. True only when all of that holds.
+        private bool SellPlan(List<Entry> entries, out long total, out string report)
+        {
+            total = 0;
+            var sb = new StringBuilder();
+            foreach (var e in entries)
+            {
+                if (e.Id == 0xFFFFFFFF || e.Count <= 0 || e.Count > 9999) { report = $"entry #{e.Index} has id {e.Id} count {e.Count}"; return false; }
+                int id = unchecked((int)e.Id);
+                if ((_fnSpecial(id) & 0xFF) != 0) { report = $"entry #{e.Index} id {e.Id} is the special kind of item the game keeps elsewhere"; return false; }
+                uint room = unchecked((uint)_fnCapacity(id, 1));
+                if (room != 0) { report = $"entry #{e.Index} id {e.Id} x{e.Count}: the game says the box still has room {room}"; return false; }
+                int price = _fnPrice(id);
+                if (price <= 0) { report = $"entry #{e.Index} id {e.Id} x{e.Count}: sell price {price}"; return false; }
+                total += (long)price * e.Count;
+                sb.Append($" id {e.Id} x{e.Count} at {price};");
+            }
+            if (total > int.MaxValue) { report = $"the total {total} does not fit the game's 32-bit addition"; return false; }
+            report = sb.ToString().Trim();
+            return true;
+        }
+
+        // Sells every entry left in the list with the game's own sell confirm (answer 0 = Yes). The game adds the zenny
+        // and moves to the next state. Afterwards the list must be empty, as after send-all.
+        private void CallSell(long gui, Snap s, long list, int count, string name, List<Entry> entries, long total, string report)
+        {
+            long ud = Ud();
+            int z0 = 0;
+            bool z0ok = ud != 0 && R(ud + 0x94, out z0);
+            Write($"ACTION sell {name} (page {s.Page + 1}/{s.Pages}): {entries.Count} entries, {entries.Sum(e => (long)e.Count)} items, " +
+                  $"{total} zenny at the game's prices{(z0ok && z0 + total > 99999999 ? $" (zenny {z0}: the game stops at 99,999,999)" : "")}: {report}");
+            nint clo = Marshal.AllocHGlobal(0x40);
+            try
+            {
+                new Span<byte>((void*)clo, 0x40).Clear();
+                *(long*)(clo + 0x00) = _exe + SellCallableVtRva;
+                *(long*)(clo + 0x08) = list;
+                *(uint*)(clo + 0x10) = (uint)count;
+                *(long*)(clo + 0x18) = gui;
+                uint* u = stackalloc uint[2];
+                int* answer = stackalloc int[2];
+                u[0] = 0; u[1] = 0; answer[0] = 0; answer[1] = 0; // 0 = Yes
+                _actions++;
+                _fnSell(clo, (nint)u, (nint)answer);
+            }
+            finally { Marshal.FreeHGlobal(clo); }
+
+            var left = ReadList(list, count);
+            R(gui + OffState, out int st);
+            R(gui + OffSub, out int sub);
+            int z1 = 0;
+            bool z1ok = ud != 0 && R(ud + 0x94, out z1);
+            Write($"  after sell: state 0x{st:X2} sub {sub}, entries left {(left == null ? "(could not read)" : left.Count.ToString())}, " +
+                  $"zenny {(z0ok ? z0.ToString() : "?")} -> {(z1ok ? z1.ToString() : "?")}");
+            try { Log.Info($"[QuestEndAuto] sold what did not fit the item box ({name}): {entries.Count} entries, {entries.Sum(e => (long)e.Count)} items, {total} zenny"); } catch { }
+            if (left == null || left.Count > 0)
+            {
+                _stopped = true;
+                Write($"STOPPED: the list {name} is not empty after selling ({EntriesText(left)}); nothing more is done on this reward screen. " +
+                      "Please keep this log.");
+                SaveHandsOff("stopped");
+                try { Log.Warn($"[QuestEndAuto] STOPPED: the list {name} is not empty after selling; nothing more is done on this reward screen"); } catch { }
+            }
+        }
+
+        // The game does not offer send-all (nothing left fits): sell the rest.
+        private void SellRest(long gui, Snap s)
+        {
+            _nextCheckFrame = long.MaxValue; // once per page
+            ListOf(s.State, out int off, out int count, out _, out _);
+            string name = ListName(s.State);
+            long list = gui + off;
+            var entries = ReadList(list, count);
+            if (entries == null) { LeavePage(s, $"state 0x{s.State:X2} {name}: the list cannot be read; page left to the player"); return; }
+            if (entries.Count == 0) { Check($"state 0x{s.State:X2} {name}: send-all not offered and the list is empty, nothing to sell"); return; }
+            if (!SellPlan(entries, out long total, out var report))
+            {
+                LeavePage(s, $"state 0x{s.State:X2} {name}: nothing fits the box, but NOT SOLD ({report}); page left to the player");
+                return;
+            }
+            CallSell(gui, s, list, count, name, entries, total, report);
+        }
+
+        // Some entries fit and some do not: what the game's send-all does, without its message, then sell the rest.
+        private void TakeFittingThenSell(long gui, Snap s, long list, int count, long grid, uint cells, int type, string name, List<Entry> entries, string boxReport)
+        {
+            _nextCheckFrame = long.MaxValue; // once per page
+            foreach (var e in entries)
+                if (e.Id == 0xFFFFFFFF || e.Count <= 0 || e.Count > 9999)
+                {
+                    LeavePage(s, $"state 0x{s.State:X2} {name}: not everything fits the box ({boxReport}) and entry #{e.Index} has id {e.Id} count {e.Count}; page left to the player");
+                    return;
+                }
+            if (!R(gui + OffPerPage, out uint perPage) || !R(gui + OffPage, out uint page) || perPage == 0 || perPage > cells || (type == 1 && cells < (uint)count))
+            {
+                LeavePage(s, $"state 0x{s.State:X2} {name}: the page layout looks wrong (per page {perPage}, cells {cells}); page left to the player");
+                return;
+            }
+            var ids = entries.Select(e => e.Id).Distinct().ToList();
+            var cats = new Dictionary<uint, int>();
+            foreach (var id in ids) cats[id] = _fnCategory(unchecked((int)id));
+            var before = BoxCounts(ids, cats);
+            Write($"ACTION take what fits {name} (type {type}, grid 0x{grid:X} with {cells} cells, page {s.Page + 1}/{s.Pages}): not everything fits ({boxReport}); " +
+                  $"{entries.Count} entries, {entries.Sum(e => (long)e.Count)} items: {EntriesText(entries)}");
+            // the same calls, in the same order and with the same arguments, as the game's send-all confirm
+            _actions++;
+            uint start = page * perPage;
+            for (uint i = 0; i < (uint)count; i++)
+            {
+                uint cell = 0xFFFF;
+                if (type == 1) cell = i;
+                else if (start <= i && i < start + perPage) cell = i - start;
+                _fnTakeOne((nint)gui, cell, i, (nint)list, (uint)count, (nint)grid, (uint)type);
+            }
+            ulong done = _fnAfterTake((nint)gui, (nint)list, (uint)count, (nint)grid, (uint)type, 0);
+
+            var left = ReadList(list, count);
+            var after = BoxCounts(ids, cats);
+            var moved = new StringBuilder();
+            foreach (var id in ids)
+            {
+                bool hb = before.TryGetValue(id, out var b), ha = after.TryGetValue(id, out var a);
+                moved.Append(hb && ha ? $" id {id}: {b.have} -> {a.have};" : $" id {id}: box not readable;");
+            }
+            R(gui + OffOffered, out byte offered);
+            Write($"  after taking: the game's after-take says {((done & 0xFF) != 0 ? "go on" : "what is left fits nowhere")}, +0x21AF8={offered}, " +
+                  $"entries left {(left == null ? "(could not read)" : left.Count.ToString())}; item box:{moved}");
+            if (left == null) { LeavePage(s, $"state 0x{s.State:X2} {name}: the list cannot be read after taking; page left to the player"); return; }
+            if ((done & 0xFF) != 0)
+            {
+                if (left.Count > 0)
+                {
+                    // send-all would move on here with items still in the list; the plugin does not
+                    LeavePage(s, $"state 0x{s.State:X2} {name}: after taking, the game would move on but {left.Count} entries are still in the list ({EntriesText(left)}); page left to the player");
+                    return;
+                }
+                // the list is empty: send-all moves on here (nextState)
+                _fnNext((nint)gui);
+                R(gui + OffState, out int st);
+                Write($"  nextState as send-all does: state 0x{st:X2}");
+                return;
+            }
+            if (left.Count == 0) { Check($"state 0x{s.State:X2} {name}: the list is empty after taking"); return; }
+            // what is left fits nowhere: sold on a later frame through SellRest, after every guard has passed again
+            // (the after-take routine changes the page's button and may start turning the page)
+            _nextCheckFrame = _frame + 1;
+            _animOk = 0; // the page must settle again: StableFrames and StableMs of the game's animation-finished test
+            Write($"  what is left fits nowhere ({left.Count} entries): sold on a later frame, once the page has settled");
         }
 
         // The page stays with the player for this state entry, and also after a reload of the plugin on this screen.
