@@ -14,8 +14,8 @@
 //              closure the game's list window builds ({+8 list, +0x10 count, +0x18 grid, +0x20 type, +0x28 gui}) and
 //              calls the game's send-all confirm with answer 0 (confirm). Afterwards the list must be empty; if it is
 //              not, automation stops for this reward screen ("STOPPED", logged). If the check fails, nothing is done
-//              and the page is left to the player (logged). Never sells unless SellOverflow is on (below).
-//   SellOverflow (1.1.0, off by default): items that do not fit into the item box are sold at the game's price, using
+//              and the page is left to the player (logged). Sells only through SellOverflow (below; on by default).
+//   SellOverflow (1.1.0; on by default from 1.1.1): items that do not fit into the item box are sold at the game's price, using
 //              the game's own routines:
 //              - when the check above fails, the plugin does what the game's send-all does, in the same order, without
 //                its "some items could not be sent" message: the game's take-one routine for every entry of the list
@@ -102,8 +102,8 @@ namespace QuestEndAuto
         // Item pages (2 / 5 / 9): send everything to the item box when the strict box check passes.
         public bool SendAllToBox { get; set; } = true;
         // Item pages (2 / 5 / 9): items that do not fit into the item box are sold at the game's price instead of leaving
-        // the page to the player (see the header). Off by default. Works only while SendAllToBox is on.
-        public bool SellOverflow { get; set; } = false;
+        // the page to the player (see the header). On by default (1.1.1). Works only while SendAllToBox is on.
+        public bool SellOverflow { get; set; } = true;
         // Zenny / research point / gauge / notice screens (0xC-0x2D) and the result list (0x2E).
         public bool SkipMoneyScreens { get; set; } = true;
         // The multiplayer contribution page (0x33).
