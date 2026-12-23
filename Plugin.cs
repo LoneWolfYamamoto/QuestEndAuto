@@ -1,4 +1,4 @@
-// QuestEndAuto 1.1.0 (SharpPluginLoader 2.0.0, Monster Hunter: World Iceborne 15.23, build 421810)
+// QuestEndAuto 1.1.2 (SharpPluginLoader 2.0.0, Monster Hunter: World Iceborne 15.23, build 421810)
 //
 // Goes through the screens after a quest (the reward screen, GUI class uGUIReward) without the player pressing
 // anything, using only the game's own routines.
@@ -149,7 +149,7 @@ namespace QuestEndAuto
     {
         public string Name => "QuestEndAuto";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.1.0";
+        private const string Ver = "1.1.2";
         private const uint Build421810 = 0x66D13CB6;
 
         // ---------- exe offsets (base 0x140000000) ----------
@@ -418,8 +418,11 @@ namespace QuestEndAuto
         // ---------- start ----------
         public PluginData Initialize() => new PluginData();
 
+        public void OnImGuiFreeRender() => EmbeddedModMenu.EmbeddedMenu.Draw();
+
         public void OnLoad()
         {
+            EmbeddedModMenu.EmbeddedMenu.Attach(this);
             try
             {
                 bool readOk = true;
@@ -558,6 +561,7 @@ namespace QuestEndAuto
 
         public void OnUnload()
         {
+            EmbeddedModMenu.EmbeddedMenu.Detach();
             try
             {
                 if (_gui != 0) EndGui("plugin unloaded");
@@ -612,6 +616,7 @@ namespace QuestEndAuto
 
         public void OnUpdate(float deltaTime)
         {
+            EmbeddedModMenu.EmbeddedMenu.Update();
             _frame++;
             try
             {

@@ -1,4 +1,4 @@
-# Quest End Auto (QuestEndAuto) 1.1.1
+# Quest End Auto (QuestEndAuto) 1.1.2
 
 Goes through the screens after a quest without button presses: the reward pages, zenny and research points, the HR / MR gauges and more. Rewards are sent to the item box all at once only when the mod has checked that everything fits. By default, items that do not fit are sold at the game's price (`SellOverflow`).
 
@@ -23,9 +23,11 @@ Goes through the screens after a quest without button presses: the reward pages,
 
 ## Usage
 
-Install it and it works. There are no keys.
+Install it and it works. No key is needed.
 
 Turn the mod on or off with `Enabled` in `QuestEndAuto.json` (default `true`).
+
+- `F5` opens the settings menu: switch the mod on or off during play, and choose which screens it handles: sending rewards to the box (`SendAllToBox`), selling what does not fit (`SellOverflow`), and skipping the result screens (one box for `SkipMoneyScreens`, `FastForwardGauges` and `SkipContribution`).
 
 ## Settings
 
@@ -43,6 +45,14 @@ Turn the mod on or off with `Enabled` in `QuestEndAuto.json` (default `true`).
 | `StableMs` | `200` | Milliseconds to wait on top of `StableFrames`. Allowed: 0-10000; a value outside is set to the nearest limit. |
 | `WriteLog` | `false` | `true`: write a detailed log to `nativePC\plugins\CSharp\QuestEndAuto\logs\`. A new file is made at every start; old files are not deleted. |
 
+## Settings menu (F5)
+
+- Press `F5` in the game to open the settings menu. It is built into this mod, so there is nothing else to download.
+- The menu lists all SharpPluginLoader mods you have installed. Most mods by LoneWolfYamamoto can be switched on and off and set up there while you play.
+- With several of these mods installed, there is still only one menu.
+- The menu starts in English and can be switched to Japanese. The language also applies to the settings screens of the mods. Its key (`MenuKey`), its language and the values you change are kept in `nativePC\plugins\CSharp\ModMenuSettings\ModMenuSettings.json`. Mods with a settings screen of their own keep their settings in their own json file.
+- A value you changed in the menu is used again at the next start, even if you edit the mod's config file. To change it, use the menu again, or delete `ModMenuSettings.json` while the game is closed.
+
 ## Multiplayer
 
 - It gives no gameplay advantage and sends nothing over the network itself. It only works on your own reward screen.
@@ -57,7 +67,6 @@ Turn the mod on or off with `Enabled` in `QuestEndAuto.json` (default `true`).
 ## Works well with
 
 - TravelQuick (shortens travel scenes): together with this mod, the hub quest departure, fast travel, the wingdrake landing and the walk after arriving are shorter too, not only the screens after a quest.
-- **ModMenu** (an in-game menu opened with F5): switch the mod on or off during play, and choose which screens it handles: sending rewards to the box (`SendAllToBox`), selling what does not fit (`SellOverflow`, 1.1.0 or later), and the zenny, gauge and contribution screens (`SkipMoneyScreens`, `FastForwardGauges`, `SkipContribution`).
 
 ## Compatibility
 
@@ -65,7 +74,7 @@ Turn the mod on or off with `Enabled` in `QuestEndAuto.json` (default `true`).
 
 ## Uninstallation
 
-Close the game and delete the folder `nativePC\plugins\CSharp\QuestEndAuto`.
+Close the game and delete the folder `nativePC\plugins\CSharp\QuestEndAuto`. When you have removed all mods by LoneWolfYamamoto, you can delete the folder `ModMenuSettings` too.
 
 ## Disclaimer
 
@@ -105,9 +114,11 @@ Source: https://github.com/LoneWolfYamamoto/QuestEndAuto
 
 ### 使い方
 
-導入するだけで動きます。キー操作はありません。
+導入するだけで動きます。キー操作は要りません。
 
 オン/オフは設定ファイルの `Enabled`（初期値 `true`）で切り替えます。
+
+- `F5` の設定メニュー：ゲームの途中で、オン/オフと、報酬をまとめてボックスへ送るか（`SendAllToBox`）、ボックスに入りきらない品を売るか（`SellOverflow`）、結果の画面を飛ばすか（`SkipMoneyScreens`、`FastForwardGauges`、`SkipContribution` を 1 つのチェックで）を切り替えられます。
 
 ### 主な設定
 
@@ -135,7 +146,6 @@ Source: https://github.com/LoneWolfYamamoto/QuestEndAuto
 ### おすすめの組み合わせ
 
 - TravelQuick（移動の場面を短くする MOD）：クエスト後の画面送りに加えて、拠点からクエストへの出発、ファストトラベル、翼竜から降りる場面、着いたあとの歩き出しも短くなります。
-- ModMenu（F5 で開く MOD 切り替えメニュー）：ゲームの途中で、オン/オフと、報酬をまとめてボックスへ送るか（`SendAllToBox`）、ボックスに入りきらない品を売るか（`SellOverflow`、1.1.0 以降）、ゼニー・ゲージ・貢献の画面を進めるか（`SkipMoneyScreens`、`FastForwardGauges`、`SkipContribution`）を切り替えられます。
 
 ### 他の MOD との併用
 
@@ -156,9 +166,18 @@ Source: https://github.com/LoneWolfYamamoto/QuestEndAuto
 - zip をゲームフォルダ（`MonsterHunterWorld.exe` のある場所）に展開し、`nativePC\plugins\CSharp\QuestEndAuto\QuestEndAuto.dll` の位置に置かれるようにします。
 - 設定ファイル `nativePC\plugins\CSharp\QuestEndAuto\QuestEndAuto.json` は初回起動時に作られます。編集はゲームを閉じてから行ってください。
 
+### 設定メニュー（F5）
+
+- ゲーム中に `F5` を押すと、設定メニューが開きます。この MOD に入っているので、ほかに導入するものはありません。
+- メニューには、導入している SharpPluginLoader の MOD がすべて並びます。LoneWolfYamamoto の MOD は、ほとんどがゲーム中にオン/オフと設定を変えられます。
+- この作者の MOD を複数入れていても、メニューは 1 つだけです。
+- 初めは英語で、画面の上で日本語に切り替えられます。各 MOD の設定画面も同じ言語になります。メニューのキー（`MenuKey`）、言語、変えた値は `nativePC\plugins\CSharp\ModMenuSettings\ModMenuSettings.json` に残ります。自分の設定画面を持つ MOD の設定は、その MOD の json に残ります。
+- メニューで変えた値は、MOD の設定ファイルを書き換えても、次の起動でまた使われます。変えるときはメニューで変え直すか、ゲームを閉じて `ModMenuSettings.json` を削除してください。
+
 ### 削除
 
 - ゲームを閉じて `nativePC\plugins\CSharp\QuestEndAuto` フォルダを削除します。
+- この作者の MOD をすべて削除したら、`ModMenuSettings` フォルダも削除できます。
 
 ### 注意
 
